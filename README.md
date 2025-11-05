@@ -1,245 +1,194 @@
 # Buenro Technical Test
 
-## Installation
+REST API for property management and filtering with multi-source data ingestion.
+
+## Notes
+
+The ingestion of data that you will trigger with:
 
 ```bash
-npm install
+curl -X POST http://localhost:3000/ingestion/trigger
 ```
 
-## Démarrage
+can take a little bit of time (6-7 minutes) as it insert a large dataset. I chose the safe way to insert it, with upsert to avoid duplication and also throught Prisma's transactions to manage error if there are and not inserting data with errors.
+
+The code can be improved in property.service.ts to avoid ifs for filtering but might need more time to do it.
+
+## Prerequisites
+
+- Docker Desktop installed and running
+- Port 3000 and 27017 available
+
+## Quick Start
 
 ```bash
-# Démarrer MongoDB et l'application
-docker-compose up -d
+# Start the application (MongoDB + API)
+docker-compose -p buenro-technical-test up -d
 
-# L'application est accessible sur http://localhost:3000
 ```
 
-## Arrêt
+That's it! The application is now running.
+
+## Stop the Application
 
 ```bash
-docker-compose down
+docker-compose -p buenro-technical-test down
 ```
 
-## Stack
-
-- NestJS
-- MongoDB
-- Prisma
-- Docker
-
-## 🐳 Docker
-
-Le projet est entièrement containerisé :
-
-- ✅ MongoDB avec authentification
-- ✅ Application NestJS avec hot-reload
-- ✅ Volumes persistants pour les données
-- ✅ Configuration réseau isolée
-- ✅ Un seul prérequis : Docker Desktop
-
-Voir [DOCKER-DETAILS.md](./DOCKER-DETAILS.md) pour les détails techniques.
-
-## 🛠️ Développement Local (sans Docker)
+## View Logs
 
 ```bash
-# Installer les dépendances
-npm install
+# Follow logs in real-time
+docker-compose -p buenro-technical-test logs -f app
 
-# Générer le client Prisma
-npx prisma generate
-
-# Démarrer MongoDB (avec Docker)
-docker-compose up -d mongodb
-
-# Démarrer l'application
-npm run start:dev
 ```
 
-## 📝 Commandes Utiles
+## Technical Stack
 
-### Docker
+- **Framework**: NestJS 11
+- **Database**: MongoDB
+- **ORM**: Prisma
+- **Validation**: class-validator & class-transformer
+- **Containerization**: Docker & Docker Compose
+- **Language**: TypeScript
+
+## API Endpoints
+
+### Data Ingestion
+
+#### Automatic Ingestion (Cron Job)
+
+The system automatically ingests data **every day at midnight** using a cron job. This can be configured in `src/ingestion/ingestion.service.ts`.
+
+To change the schedule, modify the `@Cron()` decorator. See [CRON_SCHEDULE.md](./CRON_SCHEDULE.md) for available options.
+
+#### Manual Ingestion
 
 ```bash
-npm run docker:up       # Démarrer l'environnement
-npm run docker:down     # Arrêter l'environnement
-npm run docker:logs     # Voir les logs en temps réel
+curl -X POST http://localhost:3000/ingestion/trigger
+# Empty request body to ingest from all sources
 ```
 
-### Scripts
+This endpoint:
+
+- Fetches data from source1 and source2
+- Normalizes properties into a common format
+- Saves to MongoDB with duplicate handling (upsert on `sourceType` + `propertyId`)
+
+### Property Filtering and Retrieval
 
 ```bash
-./start.sh              # Démarrer tout automatiquement
-./validate-setup.sh     # Valider la configuration
+GET /property
 ```
 
-### Prisma
+Available query parameters:
+
+**Text filters** (case-insensitive search with `contains`):
+
+- `id`: MongoDB ID
+- `sourceId`: Source ID
+- `sourceType`: Source type (source1, source2)
+- `propertyId`: Property ID in the source
+- `city`: City
+- `country`: Country
+- `name`: Property name
+- `priceSegment`: Price segment
+
+**Boolean filters**:
+
+- `available`: Availability (true/false)
+
+**Numeric filters** (price per night):
+
+- `pricePerNight`: Exact price
+- `pricePerNight_gte`: Minimum price (>=)
+- `pricePerNight_lte`: Maximum price (<=)
+- `pricePerNight_gt`: Strictly greater than (>)
+- `pricePerNight_lt`: Strictly less than (<)
+
+**Date filters** (ISO 8601 format):
+
+- `createdAt`: Exact creation date
+- `createdAt_gte`: Created on or after (>=)
+- `createdAt_lte`: Created on or before (<=)
+- `createdAt_gt`: Created after (>)
+- `createdAt_lt`: Created before (<)
+- `updatedAt`: Exact update date
+- `updatedAt_gte`: Updated on or after (>=)
+- `updatedAt_lte`: Updated on or before (<=)
+- `updatedAt_gt`: Updated after (>)
+- `updatedAt_lt`: Updated before (<)
+
+### Usage Examples
 
 ```bash
-npm run prisma:generate # Générer le client Prisma
-npx prisma studio       # Interface graphique pour la DB
+# All available properties
+curl "http://localhost:3000/property?available=true"
+
+# Properties in Paris
+curl "http://localhost:3000/property?city=Paris"
+
+# Properties with price between 100 and 200
+curl "http://localhost:3000/property?pricePerNight_gte=100&pricePerNight_lte=200"
+
+# Available properties in Paris between 50 and 150
+curl "http://localhost:3000/property?city=Paris&available=true&pricePerNight_gte=50&pricePerNight_lte=150"
+
+# Properties by price segment
+curl "http://localhost:3000/property?priceSegment=medium"
+
+# Properties created after a specific date
+curl "http://localhost:3000/property?createdAt_gte=2025-11-05T10:00:00Z"
+
+# Properties updated in a date range
+curl "http://localhost:3000/property?updatedAt_gte=2025-11-05&updatedAt_lte=2025-11-06"
+
+# Combine filters: available properties in Paris created today
+curl "http://localhost:3000/property?city=Paris&available=true&createdAt_gte=2025-11-05"
+
 ```
 
-### Tests
+### Validation
+
+All query parameters are automatically validated:
+
+- Prices must be >= 0
+- Booleans are automatically converted ('true' -> true)
+- Numbers are automatically transformed
+- Dates must be in ISO 8601 format (e.g., '2025-11-05' or '2025-11-05T10:00:00Z')
+- Invalid parameters return a 400 error with an explicit message
+
+Failed validation example:
 
 ```bash
-npm test                # Tests unitaires
-npm run test:e2e        # Tests e2e
-npm run test:cov        # Coverage
-npm run test:watch      # Watch mode
+curl "http://localhost:3000/property?pricePerNight_gte=-10"
+# Returns: {"message":["pricePerNight_gte must not be less than 0"],"error":"Bad Request","statusCode":400}
 ```
 
-### Build & Lint
+**Indexes**:
+In my previous experience we encounter issues with slow requests even with index. So we worked with MongoDB and they told us that a request is considerate slow above 100ms.
+The code I did with index and composite index realize that under 100ms for most request.
+Of course when it gets too complex with mutiple filters it take more time as the data to return can be bigger. With more time we can implement more thing like which fields to return etc...
+Also we cannot have all of our fields indexed, it will do the opposite and slow down the application. So the ideal is to see what the users are searching the most and adapting (after basic setup from our side of course).
 
-```bash
-npm run build           # Compiler le projet
-npm run lint            # Linter le code
-npm run format          # Formater le code
-```
+- Composite indexes to optimize frequent queries (city + availability, price, etc.)
+- Unique constraint on `sourceType + propertyId` to prevent duplicates
 
-## 🔐 Credentials MongoDB
+## MongoDB Configuration
 
-- **Host**: localhost
-- **Port**: 27017
-- **Username**: admin
-- **Password**: admin123
-- **Database**: buenro_db
-- **Connection String**: `mongodb://admin:admin123@localhost:27017/buenro_db?authSource=admin`
+- Host: localhost
+- Port: 27017
+- Database: buenro_db
+- Authentication: Disabled (no username/password)
+- Connection String: `mongodb://localhost:27017/buenro_db?replicaSet=rs0&retryWrites=true&w=majority`
+- Replica Set: rs0 (configured for transactions support)
 
-## 📁 Structure du Projet
+## Key Features
 
-```
-buenro-technical-test/
-├── 📚 Documentation/
-│   ├── README.md               # Ce fichier
-│   ├── QUICK-START.md          # Guide rapide
-│   ├── API-DOCS.md             # Doc API
-│   ├── DOCKER-DETAILS.md       # Détails Docker
-│   ├── TROUBLESHOOTING.md      # Dépannage
-│   ├── CI-CD-GUIDE.md          # CI/CD
-│   └── SUMMARY.md              # Résumé
-├── 🐳 Docker/
-│   ├── docker-compose.yml      # Orchestration
-│   ├── Dockerfile              # Image app
-│   └── .dockerignore           # Exclusions
-├── ⚙️ Configuration/
-│   ├── .env                    # Variables d'env
-│   ├── .env.example            # Template
-│   ├── tsconfig.json           # Config TypeScript
-│   ├── nest-cli.json           # Config NestJS
-│   └── eslint.config.mjs       # Config ESLint
-├── 🗄️ Prisma/
-│   ├── schema.prisma           # Schéma DB
-│   └── prisma.config.ts        # Config Prisma
-├── 💻 Source/
-│   └── src/
-│       ├── main.ts             # Point d'entrée
-│       ├── app.module.ts       # Module principal
-│       ├── app.controller.ts   # Routes API
-│       ├── app.service.ts      # Logique métier
-│       └── prisma.service.ts   # Service Prisma
-├── 🧪 Tests/
-│   └── test/
-│       └── app.e2e-spec.ts     # Tests e2e
-└── 🚀 Scripts/
-    ├── start.sh                # Démarrage auto
-    └── validate-setup.sh       # Validation
-```
-
-## 🧪 Tests
-
-```bash
-# Tests unitaires
-npm test
-
-# Tests e2e (nécessite MongoDB)
-docker-compose up -d mongodb
-npm run test:e2e
-
-# Coverage
-npm run test:cov
-
-# Watch mode
-npm run test:watch
-```
-
-## � Validation de l'Installation
-
-Pour vérifier que tout est correctement configuré :
-
-```bash
-./validate-setup.sh
-```
-
-Ce script vérifie :
-
-- ✅ Docker installé et lancé
-- ✅ Node.js et npm installés
-- ✅ Dépendances installées
-- ✅ Fichiers de configuration présents
-- ✅ Le projet compile
-
-## 🐛 Problèmes ?
-
-Consultez le [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) pour :
-
-- Problèmes Docker
-- Problèmes Prisma
-- Problèmes de connexion MongoDB
-- Ports déjà utilisés
-- Et bien plus...
-
-## 🎯 Modèle de Données
-
-Le projet inclut un modèle `User` exemple :
-
-```prisma
-model User {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-```
-
-Pour ajouter d'autres modèles :
-
-1. Modifiez `prisma/schema.prisma`
-2. Exécutez `npx prisma generate`
-3. Utilisez dans vos services
-
-## 🚀 Déploiement
-
-Voir [CI-CD-GUIDE.md](./CI-CD-GUIDE.md) pour :
-
-- Configuration GitHub Actions
-- Configuration GitLab CI
-- Déploiement Heroku
-- Déploiement AWS
-- Et plus...
-
-## 📞 Support
-
-- **Guide rapide** : [QUICK-START.md](./QUICK-START.md)
-- **Dépannage** : [TROUBLESHOOTING.md](./TROUBLESHOOTING.md)
-- **Résumé complet** : [SUMMARY.md](./SUMMARY.md)
-
-## ✨ Fonctionnalités
-
-- ✅ API REST fonctionnelle
-- ✅ Base de données MongoDB
-- ✅ ORM Prisma configuré
-- ✅ Docker Compose complet
-- ✅ Hot-reload en développement
-- ✅ Tests unitaires et e2e
-- ✅ TypeScript strict
-- ✅ ESLint configuré
-- ✅ Documentation complète
-- ✅ Scripts de démarrage automatiques
-- ✅ Validation de l'environnement
-- ✅ Zero configuration pour les évaluateurs
-
-## 📄 Licence
-
-UNLICENSED - Projet de test technique
+- **Multi-source data ingestion**: Extensible architecture with source adapters
+- **Data normalization**: Automatic transformation to unified format
+- **Advanced filtering**: Search on all fields with comparison operators
+- **Robust validation**: DTOs with class-validator for strict input validation
+- **Duplicate handling**: Smart upsert based on sourceType + propertyId
+- **Optimized performance**: MongoDB indexes for fast queries
+- **Type-safety**: Strict TypeScript with Prisma for complete type safety

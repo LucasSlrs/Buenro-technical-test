@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { SOURCE_URL } from './sources/constants/source-url';
 import { HttpHelper } from 'src/common/helpers/http.helper';
 import { Source1 } from './sources/interfaces/source1.interface';
@@ -16,6 +17,17 @@ export class IngestionService {
     private readonly prisma: PrismaService,
     private readonly propertyMapper: PropertyMapper,
   ) {}
+
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  async handleCronIngestion() {
+    this.logger.log('Cron job triggered: Starting automatic data ingestion');
+    try {
+      await this.ingestAllSources();
+      this.logger.log('Cron job completed successfully');
+    } catch (error) {
+      this.logger.error('Cron job failed:', error);
+    }
+  }
 
   async ingestAllSources() {
     this.logger.log('Starting ingestion of all sources of data for S3 bucket');

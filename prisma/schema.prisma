@@ -33,5 +33,7 @@ model Property {
   @@index([available, city, pricePerNight])
   @@index([pricePerNight])
   @@index([available])
+  @@index([createdAt])
+  @@index([updatedAt])
   @@unique([sourceType, propertyId])
 }

@@ -6,6 +6,6 @@ export class AppService {
   constructor(private prisma: PrismaService) {}
 
   getHello(): string {
-    return 'Hello World!';
+    return 'Hello Buenro!';
   }
 }
